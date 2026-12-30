@@ -34,6 +34,12 @@ const dynamicTranslates = {
 		return `${start}阳：${yang}；阴：${yin}${end}`;
 	},
 
+	old_bushi(player) {
+		const suitText = { spade: "♠", heart: "♥", club: "♣", diamond: "♦" };
+		const list = lib.skill.old_bushi.getBushi(player).map(i => suitText[i]);
+		return `①你使用${list[0]}牌无次数限制。<br>②当你使用或打出${list[1]}牌后，你摸两张牌。<br>③结束阶段或当你成为${list[2]}牌的目标后，你从牌堆或弃牌堆获得一张${list[3]}牌。<br>④准备阶段，你可调整此技能中四种花色的对应顺序。`;
+	},
+
 	//手杀武将
 	old_sblongdan(player) {
 		if (player.hasSkill("old_sblongdan_mark", null, null, false)) {
@@ -82,6 +88,54 @@ const dynamicTranslates = {
 			return lib.translate.old_sbfangzhu_info_doudizhu;
 		}
 		return lib.translate.old_sbfangzhu_info;
+	},
+
+	old_pothanzhan(player) {
+		let str = lib.translate.old_pothanzhan_info;
+		if (!player.storage.old_pothanzhan) {
+			return str;
+		}
+		return str.replace(
+			"X为各自体力上限",
+			"X为" +
+				{
+					hp: "各自体力值",
+					damagedHp: "各自损失体力值",
+					countplayer: "场上存活角色数",
+				}[player.storage.old_pothanzhan]
+		);
+	},
+	old_potzhanlie(player) {
+		let str = lib.translate.old_potzhanlie_info;
+		if (!player.storage.old_potzhanlie) {
+			return str;
+		}
+		return str.replace(
+			"X为你的攻击范围",
+			"X为" +
+				{
+					hp: "你的体力值",
+					damagedHp: "你的损失体力值",
+					countplayer: "场上存活角色数",
+				}[player.storage.old_potzhanlie]
+		);
+	},
+
+	old_mbfozong(player) {
+		const list = player.getStorage("old_mbfozong");
+		if (!list?.length) {
+			return lib.translate.old_mbfozong_info;
+		}
+		const colors = list.map(i => get.translation(i)).join("和");
+		return `锁定技。你的${colors}手牌不计入手牌上限，造成的伤害值和回复值+1。`;
+	},
+
+	old_sbjiang(player) {
+		let str = lib.translate.old_sbjiang_info;
+		if (!player.countMark("old_sbjiang")) {
+			return str;
+		}
+		return str.replace("出牌阶段限一次。你可以将所有手牌当【决斗】使用。", "出牌阶段限X次。你可以将所有手牌当【决斗】使用（X为场上其他吴势力角色数+1）。");
 	},
 };
 export default dynamicTranslates;
