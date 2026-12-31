@@ -24450,10 +24450,12 @@ const lmCharacter = {
 		//势贺齐
 		old_potshanxi: {
 			audio: "potshanxi",
+			init(player, skill) {
+				game.addGlobalSkill("potshanxi_tag");
+			},
 			enable: "phaseUse",
 			filter(event, player) {
-				const num = player.countCards("h", card => card.hasGaintag("potshanxi_tag"));
-				return num > player.countCards("h") - num;
+				return player.hasCards("h", card => card.hasGaintag("potshanxi_tag"));
 			},
 			filterTarget(card, player, target) {
 				return !player.getStorage("old_potshanxi_used").includes(target) && player.canUse(card, target);
@@ -24483,7 +24485,7 @@ const lmCharacter = {
 			},
 			group: ["old_potshanxi_damage"],
 			ai: {
-				combo: "potqizhou",
+				combo: "old_potqizhou",
 				order() {
 					return get.order({ name: "juedou" }) + 0.5;
 				},
@@ -24498,7 +24500,7 @@ const lmCharacter = {
 						return typeof event.card?.storage?.old_potshanxi == "number";
 					},
 					async content(event, trigger, player) {
-						trigger.num = trigger.card.storage.old_potshanxi;
+						trigger.num = Math.ceil(trigger.card.storage.old_potshanxi / 2);
 					},
 				},
 			},
@@ -24531,7 +24533,7 @@ const lmCharacter = {
 			},
 			async content(event, trigger, player) {
 				const target = event.targets[0];
-				//"此牌使用者"＝把那张牌放进你场上的角色（延时锦囊的使用者；自己装备时就是你）
+				// "此牌使用者"＝把牌放进你场上的角色（延时锦囊的使用者；自己装备时就是你）
 				const user = trigger.getParent("useCard")?.player;
 				const num = player.countCards("ej") + (user && user != player ? user.countCards("ej") : 0);
 				if (num < 1) {
@@ -24545,10 +24547,7 @@ const lmCharacter = {
 						position: "h",
 						selectButton: [1, num],
 						ai(button) {
-							if (button.link.name == "sha") {
-								return 2 + Math.random();
-							}
-							return 1 + Math.random();
+							return (get.type2(button.link) == "basic" ? 2 : 1) + Math.random();
 						},
 					})
 					.forResult();
@@ -24556,9 +24555,13 @@ const lmCharacter = {
 					const cards = result.links;
 					target.addGaintag(cards, "potshanxi_tag");
 					const counts = {};
-					cards.forEach(card => (counts[get.name(card)] = (counts[get.name(card)] || 0) + 1));
-					const sha = counts.sha || 0;
-					if (sha > 0 && sha >= Math.max(...Object.values(counts))) {
+					cards.forEach(card => {
+						const type = get.type2(card);
+						const key = type == "basic" || type == "equip" ? type : "trick";
+						counts[key] = (counts[key] || 0) + 1;
+					});
+					const basic = counts.basic || 0;
+					if (basic > 0 && basic >= Math.max(...Object.values(counts))) {
 						player
 							.when({ player: "old_potqizhouAfter" })
 							.filter(evt => evt != event)
@@ -24567,38 +24570,6 @@ const lmCharacter = {
 							});
 					}
 				}
-			},
-			locked: false,
-			//应机牌仅对自己可见所以只给自己加个ai
-			mod: {
-				aiOrder(player, card, num) {
-					if (get.itemtype(card) == "card" && card.hasGaintag("potshanxi_tag")) {
-						return num + 0.1;
-					}
-				},
-				aiValue(player, card, num) {
-					if (get.itemtype(card) == "card" && card.hasGaintag("potshanxi_tag")) {
-						return num / 114514;
-					}
-				},
-				aiUseful() {
-					return lib.skill.old_potqizhou.mod.aiValue.apply(this, arguments);
-				},
-			},
-			group: ["old_potqizhou_draw"],
-			subSkill: {
-				draw: {
-					audio: "potqizhou",
-					forced: true,
-					locked: false,
-					trigger: { player: "phaseDrawBegin2" },
-					filter(event, player) {
-						return !event.numFixed;
-					},
-					async content(event, trigger, player) {
-						await player.draw({ num: 2, gaintag: ["potshanxi_tag"] });
-					},
-				},
 			},
 		},
 
@@ -31853,9 +31824,9 @@ const lmCharacter = {
 		old_pot_heqi: "旧势贺齐",
 		old_pot_heqi_prefix: "旧|势",
 		old_potshanxi: "闪袭",
-		old_potshanxi_info: `出牌阶段每名角色限一次，若你${get.poptip("potshanxi_yingji")}的数量大于其他手牌数，你可将任意张${get.poptip("potshanxi_yingji")}当【决斗】对其使用，且造成的伤害值改为本次转化牌的数量。`,
+		old_potshanxi_info: `出牌阶段每名角色限一次，你可将任意张${get.poptip("potshanxi_yingji")}当【决斗】对其使用，且造成的伤害值改为本次转化牌的数量的一半（向上取整）。`,
 		old_potqizhou: "绮胄",
-		old_potqizhou_info: `当有牌进入你的场上后，你可将一名角色的至多X张手牌标记为${get.poptip("potshanxi_yingji")}（X为你与此牌使用者场上牌数量的和）。若本次被标记牌中【杀】最多，下次发动此技能后，你摸X张${get.poptip("potshanxi_yingji")}。摸牌阶段，你额外摸两张${get.poptip("potshanxi_yingji")}。`,
+		old_potqizhou_info: `当有牌进入你的场上后，你可将一名角色的至多X张手牌标记为${get.poptip("potshanxi_yingji")}（X为你与此牌使用者场上牌数量的和）。若本次被标记牌中基本牌最多，下次发动此技能后，你摸X张${get.poptip("potshanxi_yingji")}。`,
 
 		old_pot_lusu: "旧势鲁肃",
 		old_pot_lusu_prefix: "旧|势",
