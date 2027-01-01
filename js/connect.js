@@ -1,5 +1,8 @@
 import { lib, game, ui, get, _status } from "noname";
 
+// ============================================================
+// 1. 服务器入房校验（默认昵称黑名单）
+// ============================================================
 //禁止默认昵称（无名玩家 / 请修改昵称 / 点击修改昵称）加入房间
 //十周年UI 会在联机昵称前加 ※ 作为“已装该扩展”的标记（懒人包改名时也会补），比对前先剥掉，
 //否则 ※无名玩家 这类带前缀的默认昵称能直接绕过名单
@@ -21,7 +24,51 @@ if (typeof lib.message?.server?.init == "function") {
 	};
 }
 
+// ============================================================
+// 2. cardPile 纯数据兜底（主机端）
+// ============================================================
+// 核心 cardPile 直接 JSON.stringify 卡牌 DOM 节点；卡牌 storage 里残留玩家/事件等循环引用时会出错。
+// 星之梦在主机端兜底：原实现失败时改发纯数据快照。
+if (typeof lib.message?.server?.cardPile == "function") {
+	Object.defineProperty(lib.message.server, "_xzmOriginCardPile", { configurable: true, writable: true, value: lib.message.server.cardPile });
+	lib.message.server.cardPile = function () {
+		try {
+			return lib.message.server._xzmOriginCardPile.call(this);
+		} catch (e) {
+			const cardInfo = card => {
+				if (!card || typeof card != "object") {
+					return null;
+				}
+				if (typeof card.name != "string" && typeof card.suit != "string") {
+					return null;
+				}
+				const info = {};
+				for (const key of ["cardid", "name", "suit", "number", "nature", "viewAs"]) {
+					const value = card[key];
+					if (typeof value == "string" || typeof value == "number" || typeof value == "boolean") {
+						info[key] = value;
+					}
+				}
+				return info;
+			};
+			this.send(
+				JSON.stringify({
+					type: "cardPile",
+					data: {
+						drawPile: ui.cardPile ? Array.from(ui.cardPile.children).map(cardInfo).filter(Boolean) : [],
+						discardPile: ui.discardPile ? Array.from(ui.discardPile.children).map(cardInfo).filter(Boolean) : [],
+					},
+				})
+			);
+		}
+	};
+}
+
+// ============================================================
+// 3. 联机增强（lianji）：房间 UI / 玩家悬浮窗 / 聊天指令 / 表情尺寸 / 换肤匹配
+// ============================================================
 if (lib.config.extension_星之梦_lianji) {
+	// 3.1 表情名称翻译
 	lib.translate.hehua = "荷花";
 	lib.translate.yanhua = "烟花";
 	lib.translate.denglong = "灯笼";
@@ -30,6 +77,55 @@ if (lib.config.extension_星之梦_lianji) {
 	lib.translate.eggSpam = "连续鸡蛋";
 	lib.translate.wineSpam = "连续酒杯";
 	lib.translate.shoeSpam = "连续拖鞋";
+
+	// 分享文案与复制（无 navigator.clipboard 时退回 textarea + execCommand）
+	function buildShareText() {
+		return `无名杀-联机-${lib.translate[get.mode()]}-${game.connectPlayers.filter(p => p.avatar).length}/${game.connectPlayers.filter(p => !p.classList.contains("unselectable2")).length}\n${get.connectNickname()}邀请你加入${game.roomId}房间\n联机地址:${game.ip}\n请先通过游戏内菜单-开始-联机中启用“读取邀请链接”选项`;
+	}
+	function fallbackCopyTextToClipboard(text) {
+		const textArea = document.createElement("textarea");
+		textArea.value = text;
+		textArea.style.position = "fixed";
+		textArea.style.top = "0";
+		textArea.style.left = "0";
+		textArea.style.width = "1px";
+		textArea.style.height = "1px";
+		textArea.style.padding = "0";
+		textArea.style.border = "none";
+		textArea.style.outline = "none";
+		textArea.style.boxShadow = "none";
+		textArea.style.background = "transparent";
+		document.body.appendChild(textArea);
+		textArea.focus();
+		textArea.select();
+		try {
+			const successful = document.execCommand("copy");
+			if (!successful) {
+				console.error("Unable to copy using execCommand");
+				game.promises.prompt(`###分享内容复制失败，请自行复制以下内容###${text}`, true);
+			} else {
+				game.alert("分享内容复制成功");
+			}
+		} catch (err) {
+			console.error("Unable to copy using execCommand:", err);
+		}
+		document.body.removeChild(textArea);
+	}
+	function copyShareText(text) {
+		if ("clipboard" in navigator) {
+			navigator.clipboard
+				.writeText(text)
+				.then(() => {
+					game.alert("分享内容复制成功");
+				})
+				.catch(() => {
+					fallbackCopyTextToClipboard(text);
+				});
+		} else {
+			fallbackCopyTextToClipboard(text);
+		}
+	}
+	// 3.2 联机房间界面（覆盖 ui.create.connectPlayers）
 	ui.create.connectPlayers = function (ip) {
 		ui.updateConnectPlayerPositions();
 		game.connectPlayers = [];
@@ -90,150 +186,121 @@ if (lib.config.extension_星之梦_lianji) {
 		});
 
 		var shareButton = ui.create.div(".menubutton.large.highlight.connectbutton.connectbutton2.pointerdiv", "分享房间", ui.window, function () {
-			var text = `无名杀-联机-${lib.translate[get.mode()]}-${game.connectPlayers.filter(p => p.avatar).length}/${game.connectPlayers.filter(p => !p.classList.contains("unselectable2")).length}\n${get.connectNickname()}邀请你加入${game.roomId}房间\n联机地址:${game.ip}\n请先通过游戏内菜单-开始-联机中启用“读取邀请链接”选项`;
 			window.focus();
-			const fallbackCopyTextToClipboard = function (text) {
-				const textArea = document.createElement("textarea");
-				textArea.value = text;
-				textArea.style.position = "fixed";
-				textArea.style.top = "0";
-				textArea.style.left = "0";
-				textArea.style.width = "1px";
-				textArea.style.height = "1px";
-				textArea.style.padding = "0";
-				textArea.style.border = "none";
-				textArea.style.outline = "none";
-				textArea.style.boxShadow = "none";
-				textArea.style.background = "transparent";
-				document.body.appendChild(textArea);
-				textArea.focus();
-				textArea.select();
-				try {
-					const successful = document.execCommand("copy");
-					if (!successful) {
-						console.error("Unable to copy using execCommand");
-						game.promises.prompt(`###分享内容复制失败，请自行复制以下内容###${text}`, true);
-					} else {
-						game.alert("分享内容复制成功");
-					}
-				} catch (err) {
-					console.error("Unable to copy using execCommand:", err);
-				}
-				document.body.removeChild(textArea);
-			};
-			if ("clipboard" in navigator) {
-				navigator.clipboard
-					.writeText(text)
-					.then(() => {
-						game.alert("分享内容复制成功");
-					})
-					.catch(() => {
-						fallbackCopyTextToClipboard(text);
-					});
-			} else {
-				fallbackCopyTextToClipboard(text);
-			}
+			copyShareText(buildShareText());
 		});
 
 		ui.connectStartButton = button;
 		ui.connectStartBar = bar;
 		ui.connectShareButton = shareButton;
 	};
-	Object.defineProperty(get, "_xzmOriginNodeintro", { configurable: true, writable: true, value: get.nodeintro });
-	get.nodeintro = function (node, simple, evt, uiintro) {
-		const target = node && node.linkplayer ? node.link : node;
-		if (target && target.marks) {
-			for (const key in target.marks) {
-				if (!target.marks[key]) delete target.marks[key];
+	// 3.3 玩家悬浮窗：明置/手牌展示 + 扔表情入口（包装 get.nodeintro）
+	if (typeof get.nodeintro === "function") {
+		Object.defineProperty(get, "_xzmOriginNodeintro", { configurable: true, writable: true, value: get.nodeintro });
+		get.nodeintro = function (node, simple, evt, uiintro) {
+			const target = node && node.linkplayer ? node.link : node;
+			if (target && target.marks) {
+				for (const key in target.marks) {
+					if (!target.marks[key]) delete target.marks[key];
+				}
 			}
-		}
-		const result = get._xzmOriginNodeintro.call(this, node, simple, evt, uiintro);
-		if (!result || !result.content || !target || !target.classList || !target.classList.contains("player")) return result;
-		if (node._customintro) return result;
-		const content = result.content;
-		const hasHandcard = Array.from(content.querySelectorAll(".caption")).some(capt => /^(明置的手牌|其他手牌|手牌)$/.test(capt.textContent.trim()));
-		if (!target.noclick && !hasHandcard) {
-			const shownHs = target.getShownCards();
-			const allShown = target.isUnderControl() || (!game.observe && game.me && game.me.hasSkillTag("viewHandcard", null, target, true));
-			let refBlock = content.querySelector(".skill");
-			while (refBlock && refBlock.parentNode != content) refBlock = refBlock.parentNode;
-			if (refBlock && refBlock.parentNode != content) refBlock = null;
-			const insert = item => {
-				const node = item instanceof Node ? item : content.lastChild;
-				if (!node || node.parentNode != content) return;
-				if (refBlock) content.insertBefore(node, refBlock);
-			};
-			if (shownHs.length) {
-				insert(result.add('<div class="text center">明置的手牌</div>'));
-				insert(result.addSmall(shownHs));
-				if (allShown) {
+			const result = get._xzmOriginNodeintro.call(this, node, simple, evt, uiintro);
+			if (!result || !result.content || !target || !target.classList || !target.classList.contains("player")) return result;
+			if (node._customintro) return result;
+			const content = result.content;
+
+			// 3.3.1 明置手牌 / 其余手牌展示（插到第一个 .skill 块之前）
+			const appendHandcards = () => {
+				const hasHandcard = Array.from(content.querySelectorAll(".caption")).some(capt => /^(明置的手牌|其他手牌|手牌)$/.test(capt.textContent.trim()));
+				if (target.noclick || hasHandcard) return;
+				const shownHs = target.getShownCards();
+				const allShown = target.isUnderControl() || (!game.observe && game.me && game.me.hasSkillTag("viewHandcard", null, target, true));
+				let refBlock = content.querySelector(".skill");
+				while (refBlock && refBlock.parentNode != content) refBlock = refBlock.parentNode;
+				if (refBlock && refBlock.parentNode != content) refBlock = null;
+				const insert = item => {
+					const node = item instanceof Node ? item : content.lastChild;
+					if (!node || node.parentNode != content) return;
+					if (refBlock) content.insertBefore(node, refBlock);
+				};
+				if (shownHs.length) {
+					insert(result.add('<div class="text center">明置的手牌</div>'));
+					insert(result.addSmall(shownHs));
+					if (allShown) {
+						const hs = target.getCards("h");
+						hs.removeArray(shownHs);
+						if (hs.length) {
+							insert(result.add('<div class="text center">其他手牌</div>'));
+							insert(result.addSmall(hs));
+						}
+					}
+				} else if (allShown) {
 					const hs = target.getCards("h");
-					hs.removeArray(shownHs);
 					if (hs.length) {
-						insert(result.add('<div class="text center">其他手牌</div>'));
+						insert(result.add('<div class="text center">手牌</div>'));
 						insert(result.addSmall(hs));
 					}
 				}
-			} else if (allShown) {
-				const hs = target.getCards("h");
-				if (hs.length) {
-					insert(result.add('<div class="text center">手牌</div>'));
-					insert(result.addSmall(hs));
-				}
-			}
-		}
-		if (!game.observe && _status.gameStarted && game.me && target != game.me) {
-			ui.throwEmotion ??= [];
-			const click2 = function () {
-				if (_status.dragged) return;
-				if (_status.justdragged) return;
-				if (_status.throwEmotionWait) return;
-				const emotion = this.link.slice(0, -4);
-				if (game.online) {
-					game.send("throwEmotion", target, emotion);
-				} else {
-					game.me.throwEmotion(target, emotion);
-				}
-				result._close();
-				_status.throwEmotionWait = true;
-				setTimeout(
-					function () {
-						_status.throwEmotionWait = false;
-						if (ui.throwEmotion) {
-							for (const i of ui.throwEmotion) i.classList.remove("exclude");
-						}
-					},
-					emotion == "flower" || emotion == "egg" ? 500 : 5000
-				);
-				for (let i = 0; i < 15; i++) {
-					setTimeout(function () {
-						if (game.online) {
-							game.send("throwEmotion", target, emotion);
-						} else {
-							game.me.throwEmotion(target, emotion);
-						}
-					}, 125 * (i + 1));
-				}
 			};
-			const table = ui.create.div(".add-setting");
-			table.style.margin = "0";
-			table.style.width = "100%";
-			table.style.position = "relative";
-			for (const tag of ["flowerSpam", "eggSpam", "wineSpam", "shoeSpam"]) {
-				const td = ui.create.div(".menubutton.reduce_radius.pointerdiv.tdnode");
-				table.appendChild(td);
-				ui.throwEmotion.add(td);
-				if (_status.throwEmotionWait) td.classList.add("exclude");
-				td.link = tag;
-				td.innerHTML = "<span>" + get.translation(tag) + "</span>";
-				td.addEventListener(lib.config.touchscreen ? "touchend" : "click", click2);
-			}
-			const tables = content.querySelectorAll(".add-setting");
-			if (tables.length) content.insertBefore(table, tables[tables.length - 1].nextSibling);
-			else content.appendChild(table);
-		}
-		return result;
-	};
+			appendHandcards();
+
+			// 3.3.2 扔表情入口（.add-setting 表格 + 连点逻辑）
+			const appendEmotionTable = () => {
+				if (game.observe || !_status.gameStarted || !game.me || target == game.me) return;
+				ui.throwEmotion ??= [];
+				const click2 = function () {
+					if (_status.dragged) return;
+					if (_status.justdragged) return;
+					if (_status.throwEmotionWait) return;
+					const emotion = this.link.slice(0, -4);
+					if (game.online) {
+						game.send("throwEmotion", target, emotion);
+					} else {
+						game.me.throwEmotion(target, emotion);
+					}
+					result._close();
+					_status.throwEmotionWait = true;
+					setTimeout(
+						function () {
+							_status.throwEmotionWait = false;
+							if (ui.throwEmotion) {
+								for (const i of ui.throwEmotion) i.classList.remove("exclude");
+							}
+						},
+						emotion == "flower" || emotion == "egg" ? 500 : 5000
+					);
+					for (let i = 0; i < 15; i++) {
+						setTimeout(function () {
+							if (game.online) {
+								game.send("throwEmotion", target, emotion);
+							} else {
+								game.me.throwEmotion(target, emotion);
+							}
+						}, 125 * (i + 1));
+					}
+				};
+				const table = ui.create.div(".add-setting");
+				table.style.margin = "0";
+				table.style.width = "100%";
+				table.style.position = "relative";
+				for (const tag of ["flowerSpam", "eggSpam", "wineSpam", "shoeSpam"]) {
+					const td = ui.create.div(".menubutton.reduce_radius.pointerdiv.tdnode");
+					table.appendChild(td);
+					ui.throwEmotion.add(td);
+					if (_status.throwEmotionWait) td.classList.add("exclude");
+					td.link = tag;
+					td.innerHTML = "<span>" + get.translation(tag) + "</span>";
+					td.addEventListener(lib.config.touchscreen ? "touchend" : "click", click2);
+				}
+				const tables = content.querySelectorAll(".add-setting");
+				if (tables.length) content.insertBefore(table, tables[tables.length - 1].nextSibling);
+				else content.appendChild(table);
+			};
+			appendEmotionTable();
+			return result;
+		};
+	}
+	// 3.4 聊天指令：/playAudio die|skill <文件名>（覆盖 player.chat）
 	lib.element.player.chat = function (str) {
 		if (get.is.banWords(str)) return;
 		if (str[0] == "/") {
@@ -284,7 +351,9 @@ if (lib.config.extension_星之梦_lianji) {
 		);
 	};
 }
-//原函数挂到 lib.element.player 上、状态写在 _status 里，包装函数不引用任何模块作用域变量
+// ============================================================
+// 3.5 表情尺寸：包装 player.say / player.emotion
+// ============================================================
 if (typeof lib.element.player.say == "function") {
 	Object.defineProperty(lib.element.player, "_xzmOriginSay", { configurable: true, writable: true, value: lib.element.player.say });
 	lib.element.player.say = function (str) {
@@ -319,15 +388,20 @@ if (typeof lib.element.player.emotion == "function") {
 		}
 	};
 }
-Object.defineProperty(lib.element.player, "_xzmOriginChangeSkin", { configurable: true, writable: true, value: lib.element.player.changeSkin });
-lib.element.player.changeSkin = function (map, character) {
-	const skinNamePrefix = /^(?:oldx?_|hfdiy_)/;
-	if (map && typeof map == "object" && typeof map.characterName == "string" && typeof character == "string") {
-		const target = map.characterName;
-		map = (player, name) => {
-			const value = player[name] || "";
-			return value === target || value.replace(skinNamePrefix, "") === target;
+// ============================================================
+// 3.6 换肤匹配：带旧前缀（old_/oldx_/hfdiy_）的角色名也能匹配
+// ============================================================
+	if (typeof lib.element.player.changeSkin === "function") {
+		Object.defineProperty(lib.element.player, "_xzmOriginChangeSkin", { configurable: true, writable: true, value: lib.element.player.changeSkin });
+		lib.element.player.changeSkin = function (map, character) {
+			const skinNamePrefix = /^(?:oldx?_|hfdiy_)/;
+			if (map && typeof map == "object" && typeof map.characterName === "string" && typeof character === "string") {
+				const target = map.characterName;
+				map = (player, name) => {
+					const value = player[name] || "";
+					return value === target || value.replace(skinNamePrefix, "") === target;
+				};
+			}
+			return lib.element.player._xzmOriginChangeSkin.call(this, map, character);
 		};
 	}
-	return lib.element.player._xzmOriginChangeSkin.call(this, map, character);
-};

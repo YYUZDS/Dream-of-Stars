@@ -1,7 +1,13 @@
 import { lib, game, ui, get, _status } from "noname";
-if ((lib.config.show_log != "off") & lib.config.extension_星之梦_shoushalog) {
+
+// 手杀出牌记录样式：历史记录栏开启且扩展开关打开时加载
+if (lib.config.show_log != "off" && lib.config.extension_星之梦_shoushalog) {
 	lib.init.css(lib.assetURL + "extension/星之梦/css", "shoushalog");
 }
+
+// ============================================================
+// 1. 通用工具
+// ============================================================
 function xzmApplyAvatarSize() {
 	if (!document.body) return;
 	const mode = lib.config.extension_星之梦_avatarSize || "auto";
@@ -56,11 +62,184 @@ function xzmApplyRecordIdentity(identity, source) {
 	identity.style.textShadow = style.textShadow;
 	identity.style.backgroundColor = "rgba(0, 0, 0, 0.35)";
 }
+
+// ============================================================
+// 2. 暂停界面（覆盖 ui.click.pauseClick / ui.create.pause / ui.click.pause）
+// ============================================================
 if (lib.config.extension_星之梦_pause) {
 	if (lib.config.mark_identity_style !== "menu") {
 		game.saveConfig("mark_identity_style", "menu");
 	}
 	lib.init.css(lib.assetURL + "extension/星之梦/css", "pause");
+	const GUOZHAN_GROUP_IMAGE = {
+		unknown: "unknown",
+		wei: "cnty0", shu: "cnty1", wu: "cnty2", qun: "cnty3", jin: "cnty4", ye: "cnty5", key: "cnty6",
+	};
+	const GROUP_NAMEBG_COLORS = {
+		wei: "rgba(46, 88, 148, 0.5)",
+		shu: "rgba(133, 1, 1, 0.5)",
+		wu: "rgba(94, 140, 49, 0.5)",
+		shen: "rgba(248, 213, 104, 0.5)",
+		jin: "rgba(147, 112, 219, 0.5)",
+		ye: "rgba(147, 112, 219, 0.5)",
+		western: "rgba(147, 112, 219, 0.5)",
+	};
+	const DEFAULT_GROUP_NAMEBG_COLOR = "rgba(210, 206, 133, 0.5)";
+
+	function applyGroupNameColor(namebg, group) {
+		namebg.style.backgroundColor = GROUP_NAMEBG_COLORS[group] || DEFAULT_GROUP_NAMEBG_COLOR;
+	}
+
+	function applyGuozhanIdentityBackground(identity, group) {
+		identity.setBackgroundImage(`extension/星之梦/image/pause/game_hist_gz_${GUOZHAN_GROUP_IMAGE[group] || "unknown"}.png`);
+	}
+
+	// 暂停界面左侧日志：按角色/名字过滤，并整理分隔线
+	function applySidebarDisplay(filterNames) {
+		var prevShownIsSep = false;
+		var seenContent = false;
+		for (var element of ui.sidebar.children) {
+			if (element.classList.contains("recg-hide")) continue;
+			var text = element.textContent || "";
+			var isSep = text.trim().length == 0;
+			var show;
+			if (isSep) show = !prevShownIsSep && (!filterNames || seenContent);
+			else
+				show =
+					!filterNames ||
+					filterNames.some(function (name) {
+						return text.indexOf(name) >= 0;
+					});
+			element.style.display = show ? "block" : "none";
+			if (show) {
+				prevShownIsSep = isSep;
+				if (!isSep) seenContent = true;
+			}
+		}
+	}
+
+	// 暂停界面滚动条（位置/滑块尺寸由配置项 pausescrollsize 控制）
+	function initPauseScrollbar(node) {
+		var getConfig = function (ext, id, def) {
+			var val = lib.config[["extension", ext, id].join("_")];
+			return val !== undefined ? val : def;
+		};
+		var scrollbar = ui.create.div(".scrollbar", node);
+		var scrollbarOffset = (getConfig("星之梦", "pausescrollsize", 22) - 22).toFixed(1);
+		scrollbar.style.left = `calc(34.7% + var(--pauseboxw, 42%) - 3% - ${scrollbarOffset}%)`;
+		scrollbar.style.right = "auto";
+		var scrollbutton = ui.create.div(".scrollbutton", scrollbar);
+		scrollbutton.classList.add("bottom");
+		ui.sidebar.scrollTop = ui.sidebar.scrollHeight - ui.sidebar.clientHeight;
+		const scrollbarHeight = scrollbar.clientHeight;
+		ui.sidebar.addEventListener("scroll", function () {
+			const scrollHeight = ui.sidebar.scrollHeight;
+			const clientHeight = ui.sidebar.clientHeight;
+			const scrollTop = ui.sidebar.scrollTop;
+			const buttonHeight = (scrollbarHeight * clientHeight) / scrollHeight;
+			scrollbutton.style.height = `${Math.max(2, buttonHeight).toFixed(1)}px`;
+			const buttonPos = (scrollbarHeight - scrollbutton.clientHeight) * (scrollTop / (scrollHeight - clientHeight));
+			scrollbutton.style.top = `${buttonPos}px`;
+		});
+	}
+
+	// 构建暂停界面的单个座位（国战双将、身份、点击筛选都收在这里）
+	function createPauseHead(tar, columnbox, click) {
+		var headbg = ui.create.div(".headbg", columnbox);
+		if (get.mode() == "guozhan") headbg.classList.add("guozhan");
+		headbg.setAttribute("data-seat-num", tar.getSeatNum());
+		var char = ui.create.div(".char", headbg);
+		if (get.mode() == "guozhan") {
+			if (tar == game.me) char.style.backgroundImage = tar.node.avatar.style.backgroundImage;
+			else char.style.backgroundImage = tar.isUnseen(0) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar.style.backgroundImage;
+			var char_biaoji = ui.create.div(".char_biaoji", char);
+			char_biaoji.innerHTML = "主";
+		} else char.style.backgroundImage = tar.isUnseen(0) ? (tar.isUnseen(1) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar2.style.backgroundImage) : tar.node.avatar.style.backgroundImage;
+		var namebg = ui.create.div(".namebg", char);
+		if (game.dead.includes(tar)) char.style.filter = "grayscale(100%)";
+		if (game.dead.includes(tar)) namebg.style.filter = "grayscale(0%)";
+		applyGroupNameColor(namebg, tar.group);
+		var name = document.createElement("span");
+		name.classList.add("name");
+		if (get.mode() == "guozhan") name.innerHTML = tar != game.me && tar.isUnseen(0) ? "未知将" : get.translation(tar.name1);
+		else name.innerHTML = get.translation(tar.name);
+		namebg.appendChild(name);
+		if (get.mode() == "guozhan") {
+			var gzchar = ui.create.div(".char", headbg);
+			gzchar.classList.add("guozhan");
+			if (tar == game.me) gzchar.style.backgroundImage = tar.node.avatar2.style.backgroundImage;
+			else gzchar.style.backgroundImage = tar.isUnseen(1) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar2.style.backgroundImage;
+			var gzchar_biaoji = ui.create.div(".char_biaoji", gzchar);
+			gzchar_biaoji.innerHTML = "副";
+			var gznamebg = ui.create.div(".namebg", gzchar);
+			if (game.dead.includes(tar)) gzchar.style.filter = "grayscale(100%)";
+			if (game.dead.includes(tar)) gznamebg.style.filter = "grayscale(0%)";
+			applyGroupNameColor(gznamebg, tar.group);
+			var gzname = document.createElement("span");
+			gzname.classList.add("name");
+			gzname.innerHTML = tar != game.me && tar.isUnseen(1) ? "未知将" : get.translation(tar.name2);
+			gznamebg.appendChild(gzname);
+			var seatNum = ui.create.div(".seat_num", headbg);
+		}
+		var headbg_selected = ui.create.div(".headbg_selected", headbg);
+		if (get.mode() == "guozhan") headbg_selected.classList.add("guozhan");
+		headbg_selected.addEventListener("click", function (e) {
+			e.stopPropagation();
+			var selected = this.parentNode.querySelector(".light");
+			if (selected) {
+				selected.classList.remove("light");
+				click.remove(selected);
+				e.link = this;
+			}
+			if (selected == this) {
+				applySidebarDisplay(null);
+			} else {
+				if (click[0]) {
+					click[0].classList.remove("light");
+					click.remove(click[0]);
+					e.link = null;
+				}
+				click.add(this);
+				this.classList.add("light");
+				e.link = this;
+				var seat = Number(this.parentNode.getAttribute("data-seat-num"));
+				var targets = game.players.concat(game.dead).filter(function (current) {
+					return current.getSeatNum() == seat;
+				});
+				if (targets.length) {
+					var current = targets[0];
+					var names = [current.name, current.name1, current.name2];
+					names = [...new Set(names)];
+					names = names.map(name => get.translation(name)).filter(name => name.length > 0);
+					applySidebarDisplay(names);
+				}
+			}
+		});
+		var identity = ui.create.div(".identity", headbg);
+		if (get.mode() == "guozhan") identity.classList.add("guozhan");
+		for (var element of tar.childNodes) {
+			if (element.classList.contains("identity")) {
+				if (["identity", "guozhan"].includes(get.mode())) {
+					if (element.classList.contains("guessing")) identity.classList.add("guessing");
+				}
+				if (get.mode() == "guozhan") {
+					var group = tar.group;
+					if (tar == game.me) {
+						group = tar.trueIdentity ? tar.trueIdentity : lib.character[tar.name1][1];
+					}
+					applyGuozhanIdentityBackground(identity, group);
+				} else {
+					xzmApplyRecordIdentity(identity, element);
+				}
+				break;
+			}
+		}
+		if (["identity", "guozhan"].includes(get.mode())) {
+			identity.addEventListener(lib.config.touchscreen ? "touchend" : "click", ui.click.pauseClick);
+		}
+		return headbg;
+	}
+
 	function xzmShowPhaseLogs() {
 		document.querySelectorAll(".pausedbg #sidebar > div.recg-hide").forEach(node => {
 			node.classList.remove("recg-hide");
@@ -78,7 +257,7 @@ if (lib.config.extension_星之梦_pause) {
 		});
 	}
 	ui.click.pauseClick = function (e) {
-		event.stopPropagation();
+		e.stopPropagation();
 
 		if (_status.dragged || !game.getIdentityList || _status.video || this.parentNode.forceShown) return;
 		_status.clicked = true;
@@ -126,8 +305,8 @@ if (lib.config.extension_星之梦_pause) {
 				} else {
 					node = ui.create.div(".identity-mark-item", window.pauseContainer);
 				}
-				node.addEventListener(lib.config.touchscreen ? "touchend" : "click", function () {
-					event.stopPropagation();
+				node.addEventListener(lib.config.touchscreen ? "touchend" : "click", function (e) {
+					e.stopPropagation();
 
 					var headbg = this.parentNode.parentNode;
 					var identity = headbg.querySelector(".identity");
@@ -142,29 +321,12 @@ if (lib.config.extension_星之梦_pause) {
 								if (element.classList.contains("guessing")) {
 									if (get.mode() == "guozhan") {
 										tar.setIdentity(this.link);
-										var group_dict = {
-											unknown: "unknown",
-											wei: "cnty0",
-											shu: "cnty1",
-											wu: "cnty2",
-											qun: "cnty3",
-											jin: "cnty4",
-											ye: "cnty5",
-											key: "cnty6",
-										};
-										var group = tar.group;
-										if (group in group_dict) identity.setBackgroundImage(`extension/星之梦/image/pause/game_hist_gz_${group_dict[group]}.png`);
-										else identity.setBackgroundImage(`extension/星之梦/image/pause/game_hist_gz_${group_dict["unknown"]}.png`);
+										applyGuozhanIdentityBackground(identity, tar.group);
 										var namebgs = headbg.querySelectorAll(".char>.namebg");
 										if (namebgs.length) {
 											for (var namebg of namebgs) {
 												if (game.dead.includes(tar)) namebg.style.filter = "grayscale(0%)";
-												if (tar.group == "wei") namebg.style.backgroundColor = "rgba(46, 88, 148, 0.5)";
-												else if (tar.group == "shu") namebg.style.backgroundColor = "rgba(133, 1, 1, 0.5)";
-												else if (tar.group == "wu") namebg.style.backgroundColor = "rgba(94, 140, 49, 0.5)";
-												else if (tar.group == "shen") namebg.style.backgroundColor = "rgba(248, 213, 104, 0.5)";
-												else if (tar.group == "jin" || tar.group == "ye" || tar.group == "western") namebg.style.backgroundColor = "rgba(147, 112, 219, 0.5)";
-												else namebg.style.backgroundColor = "rgba(210, 206, 133, 0.5)";
+												applyGroupNameColor(namebg, tar.group);
 											}
 										}
 									} else {
@@ -240,28 +402,6 @@ if (lib.config.extension_星之梦_pause) {
 		ui.system.hide();
 		game.pause2();
 		xzmApplyAvatarSize();
-		var applySidebarDisplay = function (filterNames) {
-			var prevShownIsSep = false;
-			var seenContent = false;
-			for (var element of ui.sidebar.children) {
-				if (element.classList.contains("recg-hide")) continue;
-				var text = element.textContent || "";
-				var isSep = text.trim().length == 0;
-				var show;
-				if (isSep) show = !prevShownIsSep && (!filterNames || seenContent);
-				else
-					show =
-						!filterNames ||
-						filterNames.some(function (name) {
-							return text.indexOf(name) >= 0;
-						});
-				element.style.display = show ? "block" : "none";
-				if (show) {
-					prevShownIsSep = isSep;
-					if (!isSep) seenContent = true;
-				}
-			}
-		};
 		applySidebarDisplay(null);
 		var node = ui.create.pause();
 		if (!node) return;
@@ -292,122 +432,7 @@ if (lib.config.extension_星之梦_pause) {
 		player_list.sort(function (a, b) {
 			return a.getSeatNum() - b.getSeatNum();
 		});
-		for (var tar of player_list) {
-			var headbg = ui.create.div(".headbg", columnbox);
-			if (get.mode() == "guozhan") headbg.classList.add("guozhan");
-			headbg.setAttribute("data-seat-num", tar.getSeatNum());
-			var char = ui.create.div(".char", headbg);
-			if (get.mode() == "guozhan") {
-				if (tar == game.me) char.style.backgroundImage = tar.node.avatar.style.backgroundImage;
-				else char.style.backgroundImage = tar.isUnseen(0) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar.style.backgroundImage;
-				var char_biaoji = ui.create.div(".char_biaoji", char);
-				char_biaoji.innerHTML = "主";
-			} else char.style.backgroundImage = tar.isUnseen(0) ? (tar.isUnseen(1) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar2.style.backgroundImage) : tar.node.avatar.style.backgroundImage;
-			var namebg = ui.create.div(".namebg", char);
-			if (game.dead.includes(tar)) char.style.filter = "grayscale(100%)";
-			if (game.dead.includes(tar)) namebg.style.filter = "grayscale(0%)";
-			if (tar.group == "wei") namebg.style.backgroundColor = "rgba(46, 88, 148, 0.5)";
-			else if (tar.group == "shu") namebg.style.backgroundColor = "rgba(133, 1, 1, 0.5)";
-			else if (tar.group == "wu") namebg.style.backgroundColor = "rgba(94, 140, 49, 0.5)";
-			else if (tar.group == "shen") namebg.style.backgroundColor = "rgba(248, 213, 104, 0.5)";
-			else if (tar.group == "jin" || tar.group == "ye" || tar.group == "western") namebg.style.backgroundColor = "rgba(147, 112, 219, 0.5)";
-			else namebg.style.backgroundColor = "rgba(210, 206, 133, 0.5)";
-			var name = document.createElement("span");
-			name.classList.add("name");
-			if (get.mode() == "guozhan") name.innerHTML = tar != game.me && tar.isUnseen(0) ? "未知将" : get.translation(tar.name1);
-			else name.innerHTML = get.translation(tar.name);
-			namebg.appendChild(name);
-			if (get.mode() == "guozhan") {
-				var gzchar = ui.create.div(".char", headbg);
-				gzchar.classList.add("guozhan");
-				if (tar == game.me) gzchar.style.backgroundImage = tar.node.avatar2.style.backgroundImage;
-				else gzchar.style.backgroundImage = tar.isUnseen(1) ? "linear-gradient(0deg, #000000, #000000)" : tar.node.avatar2.style.backgroundImage;
-				var gzchar_biaoji = ui.create.div(".char_biaoji", gzchar);
-				gzchar_biaoji.innerHTML = "副";
-				var gznamebg = ui.create.div(".namebg", gzchar);
-				if (game.dead.includes(tar)) gzchar.style.filter = "grayscale(100%)";
-				if (game.dead.includes(tar)) gznamebg.style.filter = "grayscale(0%)";
-				if (tar.group == "wei") gznamebg.style.backgroundColor = "rgba(46, 88, 148, 0.5)";
-				else if (tar.group == "shu") gznamebg.style.backgroundColor = "rgba(133, 1, 1, 0.5)";
-				else if (tar.group == "wu") gznamebg.style.backgroundColor = "rgba(94, 140, 49, 0.5)";
-				else if (tar.group == "shen") gznamebg.style.backgroundColor = "rgba(248, 213, 104, 0.5)";
-				else if (tar.group == "jin" || tar.group == "ye" || tar.group == "western") gznamebg.style.backgroundColor = "rgba(147, 112, 219, 0.5)";
-				else gznamebg.style.backgroundColor = "rgba(210, 206, 133, 0.5)";
-				var gzname = document.createElement("span");
-				gzname.classList.add("name");
-				gzname.innerHTML = tar != game.me && tar.isUnseen(1) ? "未知将" : get.translation(tar.name2);
-				gznamebg.appendChild(gzname);
-				var seatNum = ui.create.div(".seat_num", headbg);
-			}
-			var headbg_selected = ui.create.div(".headbg_selected", headbg);
-			if (get.mode() == "guozhan") headbg_selected.classList.add("guozhan");
-			headbg_selected.addEventListener("click", function () {
-				event.stopPropagation();
-
-				var selected = this.parentNode.querySelector(".light");
-				if (selected) {
-					selected.classList.remove("light");
-					click.remove(selected);
-					event.link = this;
-				}
-				if (selected == this) {
-					applySidebarDisplay(null);
-				} else {
-					if (click[0]) {
-						click[0].classList.remove("light");
-						click.remove(click[0]);
-						event.link = null;
-					}
-					click.add(this);
-					this.classList.add("light");
-					event.link = this;
-					var seat = Number(this.parentNode.getAttribute("data-seat-num"));
-					var targets = game.players.concat(game.dead).filter(function (current) {
-						return current.getSeatNum() == seat;
-					});
-					if (targets.length) {
-						var current = targets[0];
-						var names = [current.name, current.name1, current.name2];
-						names = [...new Set(names)];
-						names = names.map(name => get.translation(name)).filter(name => name.length > 0);
-						applySidebarDisplay(names);
-					}
-				}
-			});
-			var identity = ui.create.div(".identity", headbg);
-			if (get.mode() == "guozhan") identity.classList.add("guozhan");
-			for (var element of tar.childNodes) {
-				if (element.classList.contains("identity")) {
-					if (["identity", "guozhan"].includes(get.mode())) {
-						if (element.classList.contains("guessing")) identity.classList.add("guessing");
-					}
-					if (get.mode() == "guozhan") {
-						var group_dict = {
-							unknown: "unknown",
-							wei: "cnty0",
-							shu: "cnty1",
-							wu: "cnty2",
-							qun: "cnty3",
-							jin: "cnty4",
-							ye: "cnty5",
-							key: "cnty6",
-						};
-						var group = tar.group;
-						if (tar == game.me) {
-							group = tar.trueIdentity ? tar.trueIdentity : lib.character[tar.name1][1];
-						}
-						if (group in group_dict) identity.setBackgroundImage(`extension/星之梦/image/pause/game_hist_gz_${group_dict[group]}.png`);
-						else identity.setBackgroundImage(`extension/星之梦/image/pause/game_hist_gz_${group_dict["unknown"]}.png`);
-					} else {
-						xzmApplyRecordIdentity(identity, element);
-					}
-					break;
-				}
-			}
-			if (["identity", "guozhan"].includes(get.mode())) {
-				identity.addEventListener(lib.config.touchscreen ? "touchend" : "click", ui.click.pauseClick);
-			}
-		}
+		for (var tar of player_list) createPauseHead(tar, columnbox, click);
 		if (columnbox.childNodes.length) {
 			var firstIdentity = columnbox.querySelector(".identity");
 			var overX = 0;
@@ -454,30 +479,12 @@ if (lib.config.extension_星之梦_pause) {
 		if (ui.sidebar.childNodes.length && ui.sidebar.scrollHeight > ui.sidebar.offsetHeight) {
 			ui.sidebar.scrollTop = ui.sidebar.scrollHeight - ui.sidebar.clientHeight;
 		}
-		function getConfig(ext, id, def) {
-			var str = ["extension", ext, id].join("_");
-			var val = lib.config[str];
-			return typeof val !== "undefined" || val ? val : def;
-		}
-		var scrollbar = ui.create.div(".scrollbar", node);
-		var scrollbarOffset = (getConfig("星之梦", "pausescrollsize", 22) - 22).toFixed(1);
-		scrollbar.style.left = `calc(34.7% + var(--pauseboxw, 42%) - 3% - ${scrollbarOffset}%)`;
-		scrollbar.style.right = "auto";
-		var scrollbutton = ui.create.div(".scrollbutton", scrollbar);
-		scrollbutton.classList.add("bottom");
-		ui.sidebar.scrollTop = ui.sidebar.scrollHeight - ui.sidebar.clientHeight;
-		const scrollbarHeight = scrollbar.clientHeight;
-		ui.sidebar.addEventListener("scroll", function () {
-			const scrollHeight = ui.sidebar.scrollHeight;
-			const clientHeight = ui.sidebar.clientHeight;
-			const scrollTop = ui.sidebar.scrollTop;
-			const buttonHeight = (scrollbarHeight * clientHeight) / scrollHeight;
-			scrollbutton.style.height = `${Math.max(2, buttonHeight).toFixed(1)}px`;
-			const buttonPos = (scrollbarHeight - scrollbutton.clientHeight) * (scrollTop / (scrollHeight - clientHeight));
-			scrollbutton.style.top = `${buttonPos}px`;
-		});
+		initPauseScrollbar(node);
 	};
 }
+// ============================================================
+// 3. game.log 覆盖（会被序列化执行，函数体内不能引用模块变量）
+// ============================================================
 // game.log 会被序列化后在别处（联机客机 / 重新编译）执行，函数体里不能引用模块作用域的变量，
 // 所以配置项一律现读 lib.config，不要在外面提成 const
 game.log = function () {
@@ -544,24 +551,67 @@ game.log = function () {
 	if (lib.config.show_log == "off" || game.chess) {
 		return;
 	}
-	const nodeentry = node.cloneNode(true);
-	ui.arenalog.insertBefore(nodeentry, ui.arenalog.firstChild);
-	if (!lib.config.clear_log) {
-		while (ui.arenalog.childNodes.length && ui.arenalog.scrollHeight > ui.arenalog.offsetHeight) {
-			ui.arenalog.lastChild.remove();
-		}
+	// 屏幕记录不显示“XX进入了XX阶段”这类例行阶段提示；左侧历史栏与 logv 仍保留
+	if (/进入了[^，。；\s]{1,12}阶段$/.test(str2)) {
+		return;
 	}
-	if (!lib.config.low_performance) {
-		nodeentry.style.transition = "all 0s";
-		nodeentry.style.marginBottom = `-${nodeentry.offsetHeight}px`;
+	const nodeentry = node.cloneNode(true);
+	const animate = !lib.config.low_performance;
+	if (animate) {
+		// 先把新记录折叠；容器底部对齐，展开时会把旧记录向上顶
+		nodeentry.style.maxHeight = "0px";
+		nodeentry.style.overflow = "hidden";
+	}
+	ui.arenalog.insertBefore(nodeentry, ui.arenalog.firstChild);
+	const trimOverflow = function () {
+		while (ui.arenalog.childNodes.length) {
+			const oldest = ui.arenalog.lastChild;
+			const box = ui.arenalog.getBoundingClientRect();
+			if (ui.arenalog.scrollHeight <= ui.arenalog.offsetHeight + 1 && oldest.getBoundingClientRect().top >= box.top) break;
+			// 越过上沿的旧记录整条移除，不留半行；同时清掉它自己的暂留定时器
+			if (oldest.timeout) {
+				clearTimeout(oldest.timeout);
+				delete oldest.timeout;
+			}
+			oldest.remove();
+		}
+	};
+	if (animate) {
+		// 按每条记录的内容高度（scrollHeight，不受展开动画影响）给新记录腾位：
+		// 即使同一刻连续写入多条，展开全程也不会把最上面一条挤成半行
+		while (ui.arenalog.childNodes.length > 1) {
+			let total = 0;
+			for (const child of ui.arenalog.childNodes) {
+				total += child.scrollHeight;
+			}
+			if (total <= ui.arenalog.offsetHeight + 1) break;
+			const oldest = ui.arenalog.lastChild;
+			if (oldest.timeout) {
+				clearTimeout(oldest.timeout);
+				delete oldest.timeout;
+			}
+			oldest.remove();
+		}
+	} else {
+		trimOverflow();
+	}
+	if (animate) {
 		ui.refresh(nodeentry);
-		nodeentry.style.transition = "";
-		nodeentry.style.marginBottom = "";
+		nodeentry.style.transition = "max-height 0.2s ease-out";
+		nodeentry.style.maxHeight = nodeentry.scrollHeight + "px";
+		setTimeout(() => {
+			if (!nodeentry.parentNode) return;
+			nodeentry.style.transition = "";
+			nodeentry.style.maxHeight = "";
+			nodeentry.style.overflow = "";
+			trimOverflow();
+		}, 260);
 	}
 	if (!lib.config.clear_log) {
 		return;
 	}
-	nodeentry.timeout = setTimeout(() => nodeentry.delete(), 1e3);
+	// 记录暂留 3 秒后淡出
+	nodeentry.timeout = setTimeout(() => nodeentry.delete(), 3000);
 	Array.from(ui.arenalog.childNodes).forEach(value => {
 		if (!value.timeout) {
 			value.remove();

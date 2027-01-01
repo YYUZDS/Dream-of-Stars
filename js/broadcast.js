@@ -1,20 +1,28 @@
 import { lib, game, ui, _status } from "noname";
+
+// ============================================================
+// 1. 扩展开关查询（模块加载时注册一次，避免依赖技能触发时机）
+// ============================================================
+game.TrueHasExtension =
+	game.TrueHasExtension ||
+	function (ext) {
+		return lib.config.extensions && lib.config.extensions.includes(ext);
+	};
+game.HasExtension =
+	game.HasExtension ||
+	function (ext) {
+		return game.TrueHasExtension(ext) && lib.config["extension_" + ext + "_enable"];
+	};
+
+// ============================================================
+// 2. HD 音频 / 全屏播报规则技能
+// ============================================================
 lib.skill._OpenTheGame = {
 	charlotte: true,
 	ruleSkill: true,
 	forceDie: true,
 	trigger: { global: "gameDrawAfter" },
 	filter: function (event, player) {
-		game.TrueHasExtension =
-			game.TrueHasExtension ||
-			function (ext) {
-				return lib.config.extensions && lib.config.extensions.includes(ext);
-			};
-		game.HasExtension =
-			game.HasExtension ||
-			function (ext) {
-				return game.TrueHasExtension(ext) && lib.config["extension_" + ext + "_enable"];
-			};
 		const config = lib.config.extension_星之梦_HDfightAudio;
 		return config && config !== "off";
 	},
@@ -163,17 +171,21 @@ lib.skill._bilibili_HighDamageAudio = {
 		}
 	},
 };
-//原函数挂到 lib.element.player 上，包装函数不引用模块作用域变量（联机沙盒会按源码重建包装函数）
-Object.defineProperty(lib.element.player, "_xzmOriginTrySkillAnimate", { configurable: true, writable: true, value: lib.element.player.trySkillAnimate });
-lib.element.player.trySkillAnimate = function (name, popname, checkShow) {
-	if (!game.online && lib.config.skill_animation_type != "off" && lib.skill[name] && lib.skill[name].skillAnimation && lib.config.extension_星之梦_HDskillAnimateAudio) {
-		game.broadcastAll(function (name) {
-			if (ui.backgroundMusic) ui.backgroundMusic.pause();
-			game.playAudio("..", "extension", "星之梦/audio/effect", "spell_" + (lib.skill[name].juexingji ? "wake" : "limit"));
-		}, name);
-		setTimeout(function () {
-			if (ui.backgroundMusic) ui.backgroundMusic.play();
-		}, 4000);
-	}
-	lib.element.player._xzmOriginTrySkillAnimate.apply(this, arguments);
-};
+// ============================================================
+// 3. 技能动画音效包装（包装体保持闭包无关，联机沙盒会按源码重建）
+// ============================================================
+if (typeof lib.element.player.trySkillAnimate === "function") {
+	Object.defineProperty(lib.element.player, "_xzmOriginTrySkillAnimate", { configurable: true, writable: true, value: lib.element.player.trySkillAnimate });
+	lib.element.player.trySkillAnimate = function (name, popname, checkShow) {
+		if (!game.online && lib.config.skill_animation_type != "off" && lib.skill[name] && lib.skill[name].skillAnimation && lib.config.extension_星之梦_HDskillAnimateAudio) {
+			game.broadcastAll(function (name) {
+				if (ui.backgroundMusic) ui.backgroundMusic.pause();
+				game.playAudio("..", "extension", "星之梦/audio/effect", "spell_" + (lib.skill[name].juexingji ? "wake" : "limit"));
+			}, name);
+			setTimeout(function () {
+				if (ui.backgroundMusic) ui.backgroundMusic.play();
+			}, 4000);
+		}
+		lib.element.player._xzmOriginTrySkillAnimate.apply(this, arguments);
+	};
+}

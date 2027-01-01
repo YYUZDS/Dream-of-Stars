@@ -7,6 +7,31 @@ import {} from "../js/broadcast.js";
 import {} from "../js/private.js";
 import {} from "../js/deckmonitor.js";
 export async function precontent(config, pack) {
+	checkVersionCompatibility();
+	migrateLegacyConfig();
+	// 屏蔽弹窗
+	if (lib.config.extension_星之梦_cancelwindow) {
+		window.onerror = function (msg, src, line, column, err) {};
+	}
+	setupRandomExpand();
+	setupFilterExpand();
+	setupAutoImport();
+	setupOfficialGroups();
+	setupPhaseTip();
+	setupNamePrefixes();
+	setupCharacterPacks();
+	setupWaitForPlayer();
+	setupInitCardCount();
+}
+
+// ============================================================
+// 各功能块（precontent 按原顺序调用，保持注册 / 执行顺序不变）
+// ============================================================
+
+// ------------------------------------------------------------
+// 本体版本检测（最低 1.11.7）
+// ------------------------------------------------------------
+function checkVersionCompatibility() {
 	{
 		//本体版本检测：最低适配 1.11.7，1.11.7.x / 1.11.8 / 更高的版本都视为通过
 		const currentVersion = lib.version.split(".").map(num => parseInt(num) || 0),
@@ -30,6 +55,12 @@ export async function precontent(config, pack) {
 			game.reload();
 		}
 	}
+}
+
+// ------------------------------------------------------------
+// 旧版配置迁移 + 旧扩展提示
+// ------------------------------------------------------------
+function migrateLegacyConfig() {
 	//阶段提示配置合并：旧版是「阶段提示」开关 + 「阶段提示样式」两个选项，
 	//新版只留「阶段提示」一个下拉，这里把老存档的 boolean 值迁移成 off / "1" / "2"
 	if (typeof lib.config.extension_星之梦_tphaseTip === "boolean") {
@@ -38,11 +69,12 @@ export async function precontent(config, pack) {
 	if (lib.config && lib.config[`extension_凌梦自用_enable`]) {
 		alert("Tip:建议删除旧扩展凌梦自用");
 	}
+}
 
-	//屏蔽弹窗
-	if (lib.config.extension_星之梦_cancelwindow) {
-		window.onerror = function (msg, src, line, column, err) {};
-	}
+// ------------------------------------------------------------
+// 自由选将-随机按钮（覆盖 lib.characterDialogGroup / ui.create.characterDialog）
+// ------------------------------------------------------------
+function setupRandomExpand() {
 	if (lib.config.extension_星之梦_randomexpand) {
 		setTimeout(function () {
 			var characterRandomGets = Object.keys(lib.character).randomGets(parseInt(lib.config.recent_character_number));
@@ -819,6 +851,12 @@ export async function precontent(config, pack) {
 			Object.assign(ui.create, createDialog);
 		}, 100);
 	}
+}
+
+// ------------------------------------------------------------
+// 自由选将-筛选按钮扩充（覆盖 lib.characterDialogGroup）
+// ------------------------------------------------------------
+function setupFilterExpand() {
 	// 自由选将-筛选按钮扩充
 	if (lib.config.extension_星之梦_filterexpand) {
 		lib.characterDialogGroup = {
@@ -1046,6 +1084,12 @@ export async function precontent(config, pack) {
 			},
 		};
 	}
+}
+
+// ------------------------------------------------------------
+// 一键导入重启：扫描 extension 目录并写入扩展设置
+// ------------------------------------------------------------
+function setupAutoImport() {
 	// 原理：根据extension目录下的扩展文件夹名写入游戏设置，完成后自动重启
 	game.yjdrcqgn = function (bool) {
 		var arr;
@@ -1092,6 +1136,12 @@ export async function precontent(config, pack) {
 			f(arr, Array.from(fold));
 		});
 	};
+}
+
+// ------------------------------------------------------------
+// 仅保留官方势力 / 神将与魔将选势力
+// ------------------------------------------------------------
+function setupOfficialGroups() {
 	//官方势力：只用于这里的判定与选项，不替换 lib.group（替换会让其它扩展注册的势力静默丢失）
 	const officialGroups = ["wei", "shu", "wu", "qun", "jin"];
 	if (lib.config.extension_星之梦_guanfangshili) {
@@ -1159,6 +1209,12 @@ export async function precontent(config, pack) {
 			},
 		};
 	}
+}
+
+// ------------------------------------------------------------
+// 阶段提示（全局技能 _xzmPhaseTip）
+// ------------------------------------------------------------
+function setupPhaseTip() {
 	//阶段提示：提示元素直接挂在角色框（player）内部，位置全部交给 CSS，跟着角色框走，不再用屏幕坐标计算
 	//（广播函数会被序列化到客机执行，不能依赖闭包变量，所以状态存在 player.node 上）
 	//类名加 xzm 前缀：其他扩展（如云中守望/手杀ui）也用 .tphaseTip 这个类名，挂在角色框内后会被它们的样式污染
@@ -1341,6 +1397,12 @@ export async function precontent(config, pack) {
 		charlotte: true,
 		locked: true,
 	};
+}
+
+// ------------------------------------------------------------
+// 武将名前缀样式
+// ------------------------------------------------------------
+function setupNamePrefixes() {
 	lib.namePrefix.set("风", {
 		color: "#0d33ff",
 		nature: "Celadon",
@@ -1397,6 +1459,12 @@ export async function precontent(config, pack) {
 			return span.outerHTML;
 		},
 	});
+}
+
+// ------------------------------------------------------------
+// 卡牌包 / 武将包注册 + 联机 postReconnect payload
+// ------------------------------------------------------------
+function setupCharacterPacks() {
 	//添加卡牌包
 	lib.init.js(
 		lib.assetURL + "extension/星之梦/card/card.js",
@@ -1547,6 +1615,12 @@ export async function precontent(config, pack) {
 		];
 	//联机素材同步已移除：不再把扩展目录下的武将图广播给客机，
 	//没装本扩展的客机上这些武将显示默认剪影（与加入联机前的表现一致）
+}
+
+// ------------------------------------------------------------
+// 联机等待与开局（覆盖 lib.element.content.waitForPlayer）
+// ------------------------------------------------------------
+function setupWaitForPlayer() {
 	lib.element.content.waitForPlayer = async function (event, trigger, player) {
 		ui.auto.hide();
 		ui.pause.hide();
@@ -1616,6 +1690,12 @@ export async function precontent(config, pack) {
 			ui.commonCardPileButton.style.display = "";
 		}
 	};
+}
+
+// ------------------------------------------------------------
+// 自定义初始手牌数（覆盖 game.gameDraw 与 content.gameDraw）
+// ------------------------------------------------------------
+function setupInitCardCount() {
 	//自定义初始手牌数
 	{
 		//配置值只在进入游戏前读取一次，避免游戏中改动导致主机与客机所发手牌数不一致

@@ -13,12 +13,16 @@
 	display: none !important;
 	background: none;
 }
-/*记录栏主体*/
+/*记录栏主体：固定在提示框下方，底部对齐；新记录从下方出现，旧记录被向上顶*/
 #arenalog {
+	display: flex;
+	flex-direction: column-reverse;
+	justify-content: flex-start;
 	width: calc(50% - 230px);
-	height: calc(100% - 452px); /*100消了四层。*/
 	left: calc(50% + 60px);
-	top: 190px;
+	top: 300px;
+	bottom: 210px;
+	height: auto;
 	overflow: hidden;
 	font-family: "shousha" !important;
 	z-index: 10;
@@ -28,22 +32,28 @@
 #arenalog.withdialog {
 	opacity: 0.5;
 }
+/* 居中/靠左时把记录栏加宽（右靠保持基础宽度）；left 按新宽度重算，保持居中 */
 #arena:not(.oldlayout) > #arenalog[data-position="center"] {
-	left: calc(25% + 105px);
+	left: calc(22% + 10px);
+	width: calc(56% - 40px);
 }
 #arena:not(.oldlayout) > #arenalog[data-position="left"] {
 	left: 150px;
+	width: calc(56% - 40px);
 }
 #arena.oldlayout > #arenalog {
-	top: 160px;
+	top: calc(100% / 3 + 100px);
+	bottom: 195px;
 	width: calc(50% - 280px);
-	height: calc(100% - 355px);
+	height: auto;
 }
 #arena.oldlayout > #arenalog[data-position="center"] {
-	left: calc(25% + 150px);
+	left: calc(22% + 30px);
+	width: calc(56% - 40px);
 }
 #arena.oldlayout > #arenalog[data-position="left"] {
 	left: 240px;
+	width: calc(56% - 40px);
 }
 /*-------文本颜色------*/
 #arenalog > div .firetext {
@@ -91,7 +101,7 @@
 	left: 20px;
 	font-size: 18px;
 	line-height: 21px;
-	background: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.5) 10%, rgba(0, 0, 0, 0.5) 90%, transparent 100%);
+	background: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.3) 10%, rgba(0, 0, 0, 0.3) 90%, transparent 100%);
 	/*background-image: url("info.png");*/
 	background-size: 100% 100%;
 }
